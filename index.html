@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="splash">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -23,15 +23,32 @@
     html { background:#f3f3fb; }
     @media (prefers-color-scheme: dark) { html { background:#0d0c17; } }
     body { margin:0; }
+    /* while the splash shows, the page behind it is the same purple, so no dark strip can show at the bottom */
+    html.splash, html.splash body { background:#7d74f6; }
     #orb {
-      position:fixed; inset:0; z-index:9999;
+      position:fixed; top:0; left:0; right:0; bottom:calc(-1 * env(safe-area-inset-bottom, 0px)); min-height:100lvh; z-index:9999;
       background:linear-gradient(135deg,#6b7cff,#9b6cf0); color:#fff;
       font:500 16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
       display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
       text-align:center; padding:24px; box-sizing:border-box; transition:opacity .25s;
     }
     #orb.gone { opacity:0; pointer-events:none; }
-    #orb img { width:88px; height:88px; border-radius:20px; box-shadow:0 8px 30px rgba(0,0,0,.18); }
+    #orb .orbit { position:relative; width:150px; height:150px; display:grid; place-items:center; margin-bottom:-8px; }
+    #orb .orbit img { width:88px; height:88px; border-radius:22px; box-shadow:0 10px 30px rgba(0,0,0,.2); position:relative; z-index:1; }
+    #orb .orbit .ring { position:absolute; inset:6px; border-radius:50%; border:1.5px solid rgba(255,255,255,.28); opacity:0; transition:opacity .3s; }
+    #orb .orbit .sat { position:absolute; inset:6px; border-radius:50%; opacity:0; transition:opacity .3s; }
+    #orb .orbit .sat::before { content:""; position:absolute; top:-6px; left:50%; width:11px; height:11px; margin-left:-5.5px; border-radius:50%;
+      background:#fff; box-shadow:0 0 12px 4px rgba(255,255,255,.65); }
+    #orb.busy .orbit .ring, #orb.busy .orbit .sat { opacity:1; }
+    #orb.busy .orbit .sat { animation:orb-spin 1.6s linear infinite; }
+    #orb.busy .orbit img { animation:orb-float 2.4s ease-in-out infinite; }
+    #orb #orb-status::after { content:"..."; display:inline-block; overflow:hidden; vertical-align:bottom; width:0; }
+    #orb.busy #orb-status::after { animation:orb-dots 1.2s steps(4, jump-none) infinite; }
+    #orb #orb-status { font-weight:600; letter-spacing:.01em; }
+    @keyframes orb-spin { to { transform:rotate(360deg); } }
+    @keyframes orb-float { 0%,100% { transform:translateY(0) scale(1); } 50% { transform:translateY(-5px) scale(1.03); } }
+    @keyframes orb-dots { from { width:0; } to { width:1.05em; } }
+    @media (prefers-reduced-motion: reduce) { #orb.busy .orbit .sat, #orb.busy .orbit img { animation:none; } }
     #orb h1 { font-size:22px; margin:0; }
     #orb p { margin:0; max-width:320px; }
     #orb ol { text-align:left; margin:0; padding-left:22px; max-width:320px; }
@@ -72,8 +89,8 @@
 </head>
 <body>
   <div id="orb">
-    <img src="apple-touch-icon.png" alt="">
-    <div id="orb-status">Opening My Finances…</div>
+    <div class="orbit"><span class="ring"></span><span class="sat"></span><img src="apple-touch-icon.png" alt=""></div>
+    <div id="orb-status">Opening My Finances</div>
 
     <!-- Unlock -->
     <button class="btn hide" id="orb-unlock" type="button">Unlock with Face ID / Touch ID</button>
@@ -131,7 +148,7 @@
       return s;
     }
     function show(id, on) { $(id).classList.toggle('hide', !on); }
-    function status(t) { $('orb-status').textContent = t || ''; show('orb-status', !!t); }
+    function status(t) { t = String(t || '').replace(/…$/, ''); $('orb-status').textContent = t; show('orb-status', !!t); $('orb').classList.toggle('busy', !!t && !/wrong|fail|error|couldn|not /i.test(t)); }
     function err(t) { $('orb-err').textContent = t || ''; }
     function api(body) {
       return fetch(API, { method: 'POST', body: JSON.stringify(body) })
@@ -214,7 +231,7 @@
         el.textContent = s.textContent;
         document.body.appendChild(el);
       });
-      $('orb').classList.add('gone');
+      $('orb').classList.add('gone'); document.documentElement.classList.remove('splash');
     }
 
     /* ---------- talk to the back end (stands in for google.script.run) ---------- */
@@ -327,7 +344,7 @@
       faceId().then(function (f) {
         unlocking = false;
         return startOpen(api(f.body), f.key).then(function () {
-          if (relockWaiters.length) { $('orb').classList.add('gone'); var w = relockWaiters; relockWaiters = []; w.forEach(function (f) { f(); }); }
+          if (relockWaiters.length) { $('orb').classList.add('gone'); document.documentElement.classList.remove('splash'); var w = relockWaiters; relockWaiters = []; w.forEach(function (f) { f(); }); }
         });
       }, function (e) {
         unlocking = false;
@@ -339,7 +356,7 @@
     function relock() {
       return new Promise(function (resolve) {
         relockWaiters.push(resolve);
-        $('orb').classList.remove('gone');
+        $('orb').classList.remove('gone'); document.documentElement.classList.add('splash');
         status(''); err('');
         $('orb-unlock').textContent = 'Unlock with Face ID / Touch ID'; show('orb-unlock', true);
         unlock();
