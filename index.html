@@ -37,7 +37,7 @@
     #orb ol { text-align:left; margin:0; padding-left:22px; max-width:320px; }
     #orb li { margin:5px 0; }
     #orb .btn {
-      appearance:none; border:0; cursor:pointer; font:600 16px/1 inherit; font-family:inherit;
+      appearance:none; border:0; cursor:pointer; font-weight:600; font-size:16px; line-height:1; font-family:inherit;
       color:#5b4fd6; background:#fff; padding:14px 24px; border-radius:999px; min-width:220px;
     }
     #orb .link { appearance:none; border:0; background:none; color:#fff; text-decoration:underline; font:inherit; font-size:14px; cursor:pointer; opacity:.9; }
@@ -47,6 +47,27 @@
     }
     #orb .err { color:#ffe1dc; font-weight:600; min-height:1.4em; }
     #orb .hide { display:none !important; }
+    /* "Update available" banner: floats just above the tab bar */
+    #orb-upd {
+      position:fixed; z-index:60; left:50%; transform:translate(-50%, 16px); opacity:0;
+      bottom:calc(49px + 12px + env(safe-area-inset-bottom, 0px));
+      width:min(420px, calc(100% - 32px)); box-sizing:border-box;
+      display:flex; align-items:center; gap:12px; padding:12px 12px 12px 16px; border-radius:18px;
+      background:var(--card, #171624); color:var(--ink, #f0eff8); border:1px solid var(--line, #262537);
+      box-shadow:0 10px 30px rgba(0,0,0,.28);
+      font:500 13px/1.35 "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      transition:opacity .25s, transform .25s;
+    }
+    #orb-upd.in { opacity:1; transform:translate(-50%, 0); }
+    #orb-upd .t { flex:1; min-width:0; display:flex; flex-direction:column; }
+    #orb-upd .t b { font-weight:800; font-size:14px; }
+    #orb-upd .t span { color:var(--ink2, #a1a0be); font-weight:600; }
+    #orb-upd button {
+      appearance:none; border:0; cursor:pointer; flex:none; color:#fff; font-weight:800; font-size:13px; line-height:1; font-family:inherit;
+      padding:11px 16px; border-radius:12px; background:linear-gradient(135deg, var(--primary, #7f8dff), var(--primary2, #a98bff));
+    }
+    @media (min-width:600px) { #orb-upd { bottom:calc(50px + 14px + env(safe-area-inset-bottom, 0px)); } }
+    @media (min-width:720px) and (hover:hover) and (pointer:fine) { #orb-upd { bottom:24px; } }
   </style>
 </head>
 <body>
@@ -162,21 +183,22 @@
     }
     function writeCache(obj) {
       cacheObj = obj;
-      if (!cacheKey) { LS.del('orb-vault'); return; }
+      if (!cacheKey) return Promise.resolve(); // no Face ID key → nothing is saved
       var iv = crypto.getRandomValues(new Uint8Array(12));
-      crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, cacheKey, new TextEncoder().encode(JSON.stringify(obj)))
+      return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, cacheKey, new TextEncoder().encode(JSON.stringify(obj)))
         .then(function (ct) { LS.set('orb-vault', JSON.stringify({ iv: b64u(iv), ct: b64u(ct) })); })
         .catch(function () { LS.del('orb-vault'); });
     }
 
     /* ---------- state ---------- */
     var token = null, mounted = false, openP = null, firstData = null, firstGet = true;
-    var unlocking = false, relockWaiters = [];
+    var unlocking = false, relockWaiters = [], mountedHtml = null, resumed = false;
 
     /* ---------- show the dashboard ---------- */
     function mount(html, cachedData) {
       if (mounted) return;
       mounted = true;
+      mountedHtml = html;
       firstData = cachedData || null;
       var doc = new DOMParser().parseFromString(html, 'text/html');
       doc.head.querySelectorAll('style, link[rel="stylesheet"], link[rel="preconnect"]').forEach(function (n) {
@@ -240,8 +262,11 @@
       if (key !== undefined) cacheKey = key;
       openP = p.then(function (r) {
         token = r.token;
-        writeCache({ html: r.html, data: r.data });
-        return r;
+        return writeCache({ html: r.html, data: r.data }).then(function () {
+          // The dashboard design was updated since last time: offer to switch now.
+          if (mounted && mountedHtml !== null && mountedHtml !== r.html && !resumed) showUpdate();
+          return r;
+        });
       });
       openP.catch(function () {});
       return readCache().then(function (cache) {
@@ -262,6 +287,23 @@
         }
         throw e;
       });
+    }
+
+    /* ---------- "Update available" banner ---------- */
+    function showUpdate() {
+      if ($('orb-upd')) return;
+      var b = document.createElement('div');
+      b.id = 'orb-upd'; b.setAttribute('role', 'status');
+      b.innerHTML = '<div class="t"><b>Update available</b><span>A new version is ready.</span></div>' +
+                    '<button type="button" id="orb-upd-go">Update</button>';
+      document.body.appendChild(b);
+      $('orb-upd-go').addEventListener('click', function () {
+        this.disabled = true; this.textContent = 'Updating…';
+        // Carry the current unlock across the reload so no second Face ID is needed.
+        try { if (token) sessionStorage.setItem('orb-resume', token); } catch (e) {}
+        location.reload();
+      });
+      requestAnimationFrame(function () { b.classList.add('in'); });
     }
 
     /* ---------- Face ID sign-in ---------- */
@@ -388,7 +430,17 @@
     } else if (ios && !standalone) {
       status(''); show('orb-install', true);
     } else if (LS.get('orb-ready')) {
-      unlock();
+      // Just reloaded to show an updated design? Carry on with the same unlock (valid ≤ 1 hour).
+      var resume = null;
+      try { resume = sessionStorage.getItem('orb-resume'); sessionStorage.removeItem('orb-resume'); } catch (e) {}
+      if (resume) {
+        resumed = true; status('Updating…');
+        startOpen(api({ a: 'data', token: resume, withUi: true }).then(function (r) {
+          return { token: resume, html: r.html, data: r.data };
+        })).catch(function () { resumed = false; unlock(); });
+      } else {
+        unlock();
+      }
     } else {
       showSetup();
     }
