@@ -15,6 +15,10 @@
   <meta name="theme-color" content="#0d0c17" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f3f3fb" media="(prefers-color-scheme: light)">
   <meta name="robots" content="noindex, nofollow">
+  <!-- Safety rule: this page may only talk to Google's script service (and load its font).
+       Even if something sneaky got into the page, it couldn't send your numbers anywhere else. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <style>
     html { background:#f3f3fb; }
     @media (prefers-color-scheme: dark) { html { background:#0d0c17; } }
@@ -129,7 +133,41 @@
       LS.set('orb-ids', JSON.stringify(ids));
       LS.set('orb-ready', '1');
     }
-    function readCache() { try { return JSON.parse(LS.get('orb-cache') || 'null'); } catch (e) { return null; } }
+    /* ---------- locked storage for the last-seen numbers ----------
+       Saved numbers are encrypted with a key that only exists after
+       Face ID / Touch ID (the passkey's "PRF" secret). Without it, nothing
+       is stored at all — never in plain text. */
+    var PRF_SALT = new TextEncoder().encode('orbit-cache-v1');
+    var cacheKey = null, cacheObj = null;
+    LS.del('orb-cache'); // remove the old, unencrypted copy from earlier versions
+    function prfKey(cred) {
+      var ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+      var first = ext && ext.prf && ext.prf.results && ext.prf.results.first;
+      if (!first || !crypto.subtle) return Promise.resolve(null);
+      return crypto.subtle.importKey('raw', first, 'HKDF', false, ['deriveKey']).then(function (base) {
+        return crypto.subtle.deriveKey(
+          { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('orbit cache key') },
+          base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      }).catch(function () { return null; });
+    }
+    function readCache() {
+      var raw = LS.get('orb-vault');
+      if (!raw || !cacheKey) return Promise.resolve(null);
+      try {
+        var v = JSON.parse(raw);
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64u(v.iv) }, cacheKey, fromB64u(v.ct))
+          .then(function (buf) { cacheObj = JSON.parse(new TextDecoder().decode(buf)); return cacheObj; })
+          .catch(function () { LS.del('orb-vault'); return null; });
+      } catch (e) { LS.del('orb-vault'); return Promise.resolve(null); }
+    }
+    function writeCache(obj) {
+      cacheObj = obj;
+      if (!cacheKey) { LS.del('orb-vault'); return; }
+      var iv = crypto.getRandomValues(new Uint8Array(12));
+      crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, cacheKey, new TextEncoder().encode(JSON.stringify(obj)))
+        .then(function (ct) { LS.set('orb-vault', JSON.stringify({ iv: b64u(iv), ct: b64u(ct) })); })
+        .catch(function () { LS.del('orb-vault'); });
+    }
 
     /* ---------- state ---------- */
     var token = null, mounted = false, openP = null, firstData = null, firstGet = true;
@@ -193,26 +231,29 @@
     window.google = { script: { get run() { return runner(); } } };
 
     function saveData(data) {
-      var c = readCache(); if (!c) return;
-      c.data = data; LS.set('orb-cache', JSON.stringify(c));
+      if (!cacheObj) return;
+      writeCache({ html: cacheObj.html, data: data });
     }
 
     /* ---------- open: after Face ID, get dashboard + numbers ---------- */
-    function startOpen(p) {
-      var cache = readCache();
+    function startOpen(p, key) {
+      if (key !== undefined) cacheKey = key;
       openP = p.then(function (r) {
         token = r.token;
-        LS.set('orb-cache', JSON.stringify({ html: r.html, data: r.data }));
+        writeCache({ html: r.html, data: r.data });
         return r;
       });
-      if (!mounted && cache && cache.html) mount(cache.html, cache.data);
-      else if (!mounted) { status('Loading your finances…'); show('orb-unlock', false); }
-      return openP.then(function (r) {
+      openP.catch(function () {});
+      return readCache().then(function (cache) {
+        if (!mounted && cache && cache.html) mount(cache.html, cache.data);
+        else if (!mounted) { status('Loading your finances…'); show('orb-unlock', false); }
+        return openP;
+      }).then(function (r) {
         if (!mounted) mount(r.html, null);
         return r;
       }, function (e) {
         if (e.code === 'unknown-passkey') {
-          LS.del('orb-ready'); LS.del('orb-ids'); LS.del('orb-cache');
+          LS.del('orb-ready'); LS.del('orb-ids'); LS.del('orb-vault');
           if (mounted) { location.reload(); }
           else showSetup("This passkey isn't recognised. Set up Face ID / Touch ID again.");
         } else if (!$('orb').classList.contains('gone')) {
@@ -229,19 +270,21 @@
       var ids = []; try { ids = JSON.parse(LS.get('orb-ids') || '[]'); } catch (e) {}
       return navigator.credentials.get({ publicKey: {
         challenge: ch, rpId: location.hostname, userVerification: 'required', timeout: 60000,
-        allowCredentials: ids.map(function (id) { return { type: 'public-key', id: fromB64u(id) }; })
+        allowCredentials: ids.map(function (id) { return { type: 'public-key', id: fromB64u(id) }; }),
+        extensions: { prf: { eval: { first: PRF_SALT } } }
       } }).then(function (c) {
         var id = b64u(c.rawId); rememberId(id);
-        return { a: 'open', id: id, authData: b64u(c.response.authenticatorData),
-                 clientData: b64u(c.response.clientDataJSON), sig: b64u(c.response.signature) };
+        var body = { a: 'open', id: id, authData: b64u(c.response.authenticatorData),
+                     clientData: b64u(c.response.clientDataJSON), sig: b64u(c.response.signature) };
+        return prfKey(c).then(function (key) { return { body: body, key: key }; });
       });
     }
     function unlock() {
       if (unlocking) return; unlocking = true;
       err(''); show('orb-setup', false); show('orb-unlock', false); status('Unlocking…');
-      faceId().then(function (body) {
+      faceId().then(function (f) {
         unlocking = false;
-        return startOpen(api(body)).then(function () {
+        return startOpen(api(f.body), f.key).then(function () {
           if (relockWaiters.length) { $('orb').classList.add('gone'); var w = relockWaiters; relockWaiters = []; w.forEach(function (f) { f(); }); }
         });
       }, function (e) {
@@ -310,13 +353,14 @@
           challenge: crypto.getRandomValues(new Uint8Array(32)),
           pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
           authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
-          attestation: 'none', timeout: 60000
+          attestation: 'none', timeout: 60000,
+          extensions: { prf: { eval: { first: PRF_SALT } } }
         } });
       }).then(function (c) {
         var id = b64u(c.rawId);
         var p = api({ a: 'register', code: code, id: id, pub: b64u(extractPub(c.response)) });
         show('orb-setup', false);
-        return startOpen(p).then(function () { rememberId(id); });
+        return prfKey(c).then(function (key) { return startOpen(p, key); }).then(function () { rememberId(id); });
       }).then(done, function (e) { done(); show('orb-setup', true); err(friendly(e) || 'Setup was cancelled.'); });
     }
 
