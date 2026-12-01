@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>My Finances</title>
-  <!-- Home-screen icon + name (iPhone, iPad, Mac) -->
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
@@ -12,67 +11,344 @@
   <meta name="apple-mobile-web-app-title" content="My Finances">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#7b74f7">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0d0c17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f3fb" media="(prefers-color-scheme: light)">
   <meta name="robots" content="noindex, nofollow">
   <style>
-    :root { --bg1:#6b7cff; --bg2:#9b6cf0; --fg:#ffffff; }
-    html, body { height:100%; margin:0; }
-    body {
-      background: linear-gradient(135deg, var(--bg1), var(--bg2));
-      color: var(--fg);
-      font: 500 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px;
-      text-align:center; padding:16px; box-sizing:border-box;
+    html { background:#f3f3fb; }
+    @media (prefers-color-scheme: dark) { html { background:#0d0c17; } }
+    body { margin:0; }
+    #orb {
+      position:fixed; inset:0; z-index:9999;
+      background:linear-gradient(135deg,#6b7cff,#9b6cf0); color:#fff;
+      font:500 16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+      text-align:center; padding:24px; box-sizing:border-box; transition:opacity .25s;
     }
-    img { width:96px; height:96px; border-radius:22px; box-shadow:0 8px 30px rgba(0,0,0,.18); }
-    h1 { font-size:24px; margin:0; }
-    ol { text-align:left; margin:0; padding-left:22px; max-width:320px; }
-    li { margin:6px 0; }
-    a {
-      color:#5b4fd6; background:#fff; text-decoration:none; font-weight:600;
-      padding:12px 22px; border-radius:999px;
+    #orb.gone { opacity:0; pointer-events:none; }
+    #orb img { width:88px; height:88px; border-radius:20px; box-shadow:0 8px 30px rgba(0,0,0,.18); }
+    #orb h1 { font-size:22px; margin:0; }
+    #orb p { margin:0; max-width:320px; }
+    #orb ol { text-align:left; margin:0; padding-left:22px; max-width:320px; }
+    #orb li { margin:5px 0; }
+    #orb .btn {
+      appearance:none; border:0; cursor:pointer; font:600 16px/1 inherit; font-family:inherit;
+      color:#5b4fd6; background:#fff; padding:14px 24px; border-radius:999px; min-width:220px;
     }
-    .hide { display:none; }
+    #orb .link { appearance:none; border:0; background:none; color:#fff; text-decoration:underline; font:inherit; font-size:14px; cursor:pointer; opacity:.9; }
+    #orb input {
+      font:600 18px/1 ui-monospace,Menlo,monospace; letter-spacing:.08em; text-align:center; text-transform:uppercase;
+      padding:12px 14px; border-radius:14px; border:0; width:240px; max-width:100%; box-sizing:border-box;
+    }
+    #orb .err { color:#ffe1dc; font-weight:600; min-height:1.4em; }
+    #orb .hide { display:none !important; }
   </style>
 </head>
 <body>
-  <img src="apple-touch-icon.png" alt="">
+  <div id="orb">
+    <img src="apple-touch-icon.png" alt="">
+    <div id="orb-status">Opening My Finances…</div>
 
-  <!-- Shown when opened from the home-screen icon -->
-  <div id="opening" class="hide">Opening My Finances…</div>
+    <!-- Unlock -->
+    <button class="btn hide" id="orb-unlock" type="button">Unlock with Face ID / Touch ID</button>
 
-  <!-- Shown when opened normally in Safari: set-up instructions -->
-  <div id="setup" class="hide">
-    <h1>My Finances</h1>
-    <p>To add this to your home screen:</p>
-    <ol>
-      <li>Tap the <b>Share</b> button (square with an up arrow).</li>
-      <li>Tap <b>Add to Home Screen</b>.</li>
-      <li>Keep <b>Open as Web App</b> switched <b>on</b>.</li>
-      <li>Tap <b>Add</b>.</li>
-    </ol>
+    <!-- First-time setup -->
+    <div id="orb-setup" class="hide" style="display:flex;flex-direction:column;align-items:center;gap:14px">
+      <h1>Set up Face ID / Touch ID</h1>
+      <p>Type the setup code Claude gave you. You only need to do this once.</p>
+      <input id="orb-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX">
+      <button class="btn" id="orb-register" type="button">Set up</button>
+      <button class="link" id="orb-have" type="button">Already set up on another device? Unlock</button>
+    </div>
+
+    <!-- Opened in Safari on iPhone/iPad: add to home screen first -->
+    <div id="orb-install" class="hide" style="display:flex;flex-direction:column;align-items:center;gap:14px">
+      <h1>My Finances</h1>
+      <p>Add this to your home screen, then open it from there:</p>
+      <ol>
+        <li>Tap the <b>Share</b> button (square with an up arrow).</li>
+        <li>Tap <b>Add to Home Screen</b>.</li>
+        <li>Keep <b>Open as Web App</b> switched <b>on</b>, then tap <b>Add</b>.</li>
+      </ol>
+    </div>
+
+    <div class="err" id="orb-err"></div>
   </div>
 
-  <a id="go" class="hide" href="https://script.google.com/macros/s/AKfycbzw2B4XIV8egrzAQ-82Cf4DBjJca2IQNMpvaiNQB_8JNK3hBK9mlqsyxQI4TPiBHBvpJg/exec">Open dashboard</a>
-
   <script>
-    var go = document.getElementById('go');
-    var fromIcon =
-      window.navigator.standalone === true ||
-      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-      /[?&]open=1/.test(location.search);
+  (function () {
+    "use strict";
+    // Private Google back end (checks Face ID before sending anything).
+    var API = 'https://script.google.com/macros/s/AKfycbxKHQcCAB79_KxWXYUHFQ5PEaASMP50mHHrogLjl_1tRD8dwDEYXCPndSNaRDssDLLeow/exec';
 
-    if (fromIcon) {
-      // Opened from the home-screen icon: go straight to the dashboard.
-      document.getElementById('opening').className = '';
-      location.replace(go.href);
-      // If that's slow, offer a button after 2 seconds.
-      setTimeout(function () { go.className = ''; }, 2000);
-    } else {
-      // Opened in Safari: stay here so the iPhone can pick up the Orbit icon.
-      document.getElementById('setup').className = '';
-      go.className = '';
+    /* ---------- helpers ---------- */
+    var $ = function (id) { return document.getElementById(id); };
+    var LS = {
+      get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+      set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+      del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
+    };
+    function b64u(buf) {
+      var b = new Uint8Array(buf), s = '';
+      for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+      return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     }
+    function fromB64u(s) {
+      s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+      var bin = atob(s), out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    function randHex(n) {
+      var b = crypto.getRandomValues(new Uint8Array(n)), s = '';
+      for (var i = 0; i < b.length; i++) s += ('0' + b[i].toString(16)).slice(-2);
+      return s;
+    }
+    function show(id, on) { $(id).classList.toggle('hide', !on); }
+    function status(t) { $('orb-status').textContent = t || ''; show('orb-status', !!t); }
+    function err(t) { $('orb-err').textContent = t || ''; }
+    function api(body) {
+      return fetch(API, { method: 'POST', body: JSON.stringify(body) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) { var e = new Error(j.error || 'Something went wrong'); e.code = j.error; throw e; }
+          return j;
+        });
+    }
+    function friendly(e) {
+      var c = e && (e.code || e.name);
+      if (c === 'bad-setup-code') return "That setup code didn't work. Check it and try again.";
+      if (c === 'NotAllowedError') return '';
+      if (c === 'TypeError' || /fetch|network|load/i.test(e && e.message || '')) return "Can't reach the internet. Check your connection.";
+      return (e && e.message) || 'Something went wrong.';
+    }
+    function rememberId(id) {
+      var ids = []; try { ids = JSON.parse(LS.get('orb-ids') || '[]'); } catch (e) {}
+      if (ids.indexOf(id) < 0) ids.push(id);
+      LS.set('orb-ids', JSON.stringify(ids));
+      LS.set('orb-ready', '1');
+    }
+    function readCache() { try { return JSON.parse(LS.get('orb-cache') || 'null'); } catch (e) { return null; } }
+
+    /* ---------- state ---------- */
+    var token = null, mounted = false, openP = null, firstData = null, firstGet = true;
+    var unlocking = false, relockWaiters = [];
+
+    /* ---------- show the dashboard ---------- */
+    function mount(html, cachedData) {
+      if (mounted) return;
+      mounted = true;
+      firstData = cachedData || null;
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.head.querySelectorAll('style, link[rel="stylesheet"], link[rel="preconnect"]').forEach(function (n) {
+        document.head.appendChild(document.importNode(n, true));
+      });
+      var scripts = Array.prototype.slice.call(doc.body.querySelectorAll('script'));
+      scripts.forEach(function (s) { s.parentNode.removeChild(s); });
+      Array.prototype.slice.call(doc.body.childNodes).forEach(function (n) {
+        document.body.insertBefore(document.importNode(n, true), $('orb'));
+      });
+      scripts.forEach(function (s) {
+        var el = document.createElement('script');
+        el.textContent = s.textContent;
+        document.body.appendChild(el);
+      });
+      $('orb').classList.add('gone');
+    }
+
+    /* ---------- talk to the back end (stands in for google.script.run) ---------- */
+    function call(action, extra) {
+      var body = { a: action, token: token };
+      for (var k in extra) body[k] = extra[k];
+      return api(body).catch(function (e) {
+        if (e.code !== 'locked') throw e;
+        return relock().then(function () { body.token = token; return api(body); });
+      });
+    }
+    function runner() {
+      var ok = function () {}, fail = function () {};
+      var r = {
+        withSuccessHandler: function (f) { ok = f; return r; },
+        withFailureHandler: function (f) { fail = f; return r; },
+        getData: function () {
+          if (firstGet && openP) {
+            firstGet = false;
+            if (firstData) {               // show last-known numbers instantly…
+              ok(firstData);
+              openP.then(function (x) { ok(x.data); }, function () {}); // …then the fresh ones
+            } else {
+              openP.then(function (x) { ok(x.data); }, fail);
+            }
+            return;
+          }
+          call('data').then(function (x) { saveData(x.data); ok(x.data); }, fail);
+        },
+        saveSpending: function (json) {
+          call('saveSpending', { json: json }).then(function () { ok(true); }, fail);
+        }
+      };
+      return r;
+    }
+    window.google = { script: { get run() { return runner(); } } };
+
+    function saveData(data) {
+      var c = readCache(); if (!c) return;
+      c.data = data; LS.set('orb-cache', JSON.stringify(c));
+    }
+
+    /* ---------- open: after Face ID, get dashboard + numbers ---------- */
+    function startOpen(p) {
+      var cache = readCache();
+      openP = p.then(function (r) {
+        token = r.token;
+        LS.set('orb-cache', JSON.stringify({ html: r.html, data: r.data }));
+        return r;
+      });
+      if (!mounted && cache && cache.html) mount(cache.html, cache.data);
+      else if (!mounted) { status('Loading your finances…'); show('orb-unlock', false); }
+      return openP.then(function (r) {
+        if (!mounted) mount(r.html, null);
+        return r;
+      }, function (e) {
+        if (e.code === 'unknown-passkey') {
+          LS.del('orb-ready'); LS.del('orb-ids'); LS.del('orb-cache');
+          if (mounted) { location.reload(); }
+          else showSetup("This passkey isn't recognised. Set up Face ID / Touch ID again.");
+        } else if (!$('orb').classList.contains('gone')) {
+          status(''); err(friendly(e) || "Couldn't open."); show('orb-unlock', true);
+          $('orb-unlock').textContent = 'Try again';
+        }
+        throw e;
+      });
+    }
+
+    /* ---------- Face ID sign-in ---------- */
+    function faceId() {
+      var ch = new TextEncoder().encode(Date.now() + '.' + randHex(16));
+      var ids = []; try { ids = JSON.parse(LS.get('orb-ids') || '[]'); } catch (e) {}
+      return navigator.credentials.get({ publicKey: {
+        challenge: ch, rpId: location.hostname, userVerification: 'required', timeout: 60000,
+        allowCredentials: ids.map(function (id) { return { type: 'public-key', id: fromB64u(id) }; })
+      } }).then(function (c) {
+        var id = b64u(c.rawId); rememberId(id);
+        return { a: 'open', id: id, authData: b64u(c.response.authenticatorData),
+                 clientData: b64u(c.response.clientDataJSON), sig: b64u(c.response.signature) };
+      });
+    }
+    function unlock() {
+      if (unlocking) return; unlocking = true;
+      err(''); show('orb-setup', false); show('orb-unlock', false); status('Unlocking…');
+      faceId().then(function (body) {
+        unlocking = false;
+        return startOpen(api(body)).then(function () {
+          if (relockWaiters.length) { $('orb').classList.add('gone'); var w = relockWaiters; relockWaiters = []; w.forEach(function (f) { f(); }); }
+        });
+      }, function (e) {
+        unlocking = false;
+        status(''); err(friendly(e));
+        $('orb-unlock').textContent = 'Unlock with Face ID / Touch ID'; show('orb-unlock', true);
+      }).catch(function () {});
+    }
+    // Lock again (e.g. after being away) – resolves once Face ID succeeds.
+    function relock() {
+      return new Promise(function (resolve) {
+        relockWaiters.push(resolve);
+        $('orb').classList.remove('gone');
+        status(''); err('');
+        $('orb-unlock').textContent = 'Unlock with Face ID / Touch ID'; show('orb-unlock', true);
+        unlock();
+      });
+    }
+
+    /* ---------- first-time setup ---------- */
+    function showSetup(msg) {
+      status(''); show('orb-unlock', false); show('orb-setup', true); err(msg || '');
+    }
+    function extractPub(resp) {
+      if (resp.getPublicKey && resp.getPublicKeyAlgorithm && resp.getPublicKeyAlgorithm() === -7) {
+        var spki = new Uint8Array(resp.getPublicKey());
+        return spki.slice(spki.length - 65);
+      }
+      // Fallback: read the key out of the attestation (CBOR).
+      var att = cbor(new Uint8Array(resp.attestationObject));
+      var ad = att.authData, idLen = (ad[53] << 8) | ad[54];
+      var cose = cbor(ad.slice(55 + idLen));
+      var out = new Uint8Array(65); out[0] = 4; out.set(cose[-2], 1); out.set(cose[-3], 33);
+      return out;
+    }
+    function cbor(b) { // tiny CBOR reader: enough for passkey keys
+      var i = 0;
+      function len(ai) {
+        if (ai < 24) return ai;
+        if (ai === 24) return b[i++];
+        if (ai === 25) { var v = (b[i] << 8) | b[i + 1]; i += 2; return v; }
+        if (ai === 26) { var w = ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]; i += 4; return w; }
+        throw new Error('cbor');
+      }
+      function item() {
+        var ib = b[i++], mt = ib >> 5, n = len(ib & 31), k, o;
+        if (mt === 0) return n;
+        if (mt === 1) return -1 - n;
+        if (mt === 2) { o = b.slice(i, i + n); i += n; return o; }
+        if (mt === 3) { o = new TextDecoder().decode(b.slice(i, i + n)); i += n; return o; }
+        if (mt === 4) { o = []; for (k = 0; k < n; k++) o.push(item()); return o; }
+        if (mt === 5) { o = {}; for (k = 0; k < n; k++) { var key = item(); o[key] = item(); } return o; }
+        throw new Error('cbor');
+      }
+      return item();
+    }
+    function register() {
+      var code = $('orb-code').value.trim();
+      if (!code) { err('Type the setup code first.'); return; }
+      err(''); $('orb-register').disabled = true; $('orb-register').textContent = 'Checking…';
+      var done = function () { $('orb-register').disabled = false; $('orb-register').textContent = 'Set up'; };
+      api({ a: 'checkCode', code: code }).then(function () {
+        return navigator.credentials.create({ publicKey: {
+          rp: { name: 'My Finances', id: location.hostname },
+          user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Ismail', displayName: 'Ismail' },
+          challenge: crypto.getRandomValues(new Uint8Array(32)),
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+          attestation: 'none', timeout: 60000
+        } });
+      }).then(function (c) {
+        var id = b64u(c.rawId);
+        var p = api({ a: 'register', code: code, id: id, pub: b64u(extractPub(c.response)) });
+        show('orb-setup', false);
+        return startOpen(p).then(function () { rememberId(id); });
+      }).then(done, function (e) { done(); show('orb-setup', true); err(friendly(e) || 'Setup was cancelled.'); });
+    }
+
+    /* ---------- lock again after 5 minutes away ---------- */
+    var hiddenAt = 0;
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (mounted && token && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) {
+        token = null;
+        relock().then(function () { if (typeof window.load === 'function') window.load(true); });
+      }
+    }, true);
+
+    /* ---------- start ---------- */
+    $('orb-unlock').addEventListener('click', unlock);
+    $('orb-register').addEventListener('click', register);
+    $('orb-code').addEventListener('keydown', function (e) { if (e.key === 'Enter') register(); });
+    $('orb-have').addEventListener('click', unlock);
+
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+      status(''); err("This browser can't use Face ID / Touch ID. Try Safari.");
+    } else if (ios && !standalone) {
+      status(''); show('orb-install', true);
+    } else if (LS.get('orb-ready')) {
+      unlock();
+    } else {
+      showSetup();
+    }
+  })();
   </script>
 </body>
 </html>
