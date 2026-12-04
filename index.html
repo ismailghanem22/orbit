@@ -263,6 +263,9 @@
         },
         saveSpending: function (json) {
           call('saveSpending', { json: json }).then(function () { ok(true); }, fail);
+        },
+        syncThndr: function (json) {
+          call('syncThndr', { json: json }).then(function (x) { saveData(x.data); ok(x.data); }, fail);
         }
       };
       return r;
