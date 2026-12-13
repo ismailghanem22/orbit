@@ -193,7 +193,7 @@
     }
     // Two locked boxes: the design (big, rarely changes) and the numbers (small, change all the time),
     // so refreshing the numbers never has to lock the design again.
-    var V_DATA = 'orb-vault', V_UI = 'orb-vault-ui';
+    var V_DATA = 'orb-vault', V_UI = 'orb-vault-ui', ALERT_DAY = 'orb-alertday';
     function seal(name, obj, plain) {
       var iv = crypto.getRandomValues(new Uint8Array(12));
       return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, cacheKey, new TextEncoder().encode(JSON.stringify(obj)))
@@ -319,6 +319,8 @@
         msgSeen: function (upTo) {
           call('msgSeen', { upTo: upTo }).then(function (x) { ok(x.family); }, fail);
         },
+        alerts: function () { alertState().then(ok, fail); },
+        alertsOn: function () { alertsOn().then(ok, fail); },
         msgAnswer: function (json) {
           call('msgAnswer', { json: json }).then(function (x) { ok(x.family); }, fail);
         }
@@ -326,6 +328,40 @@
       return r;
     }
     window.google = { script: { get run() { return runner(); } } };
+
+    /* ---------- alerts: an empty push wakes sw.js, which shows a fixed "New message" (no text, no amounts) ---------- */
+    function alertState() {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return Promise.resolve('unsupported');
+      if (Notification.permission === 'denied') return Promise.resolve('blocked');
+      if (Notification.permission !== 'granted') return Promise.resolve('off');
+      return navigator.serviceWorker.getRegistration('./').then(function (reg) { return reg && reg.scope === HERE ? reg.pushManager.getSubscription() : null; })
+        .then(function (sub) {
+          if (!sub) return 'off';
+          var day = new Date().toISOString().slice(0, 10);                  // once a day, remind the server of this phone's address
+          if (LS.get(ALERT_DAY) !== day) call('pushSub', { json: JSON.stringify({ endpoint: sub.endpoint }) }).then(function () { LS.set(ALERT_DAY, day); }, function () {});
+          return 'on';
+        }, function () { return 'off'; });
+    }
+    var HERE = new URL('./', location.href).href;   // this app's own folder: the other app's alert set-up never counts here
+    function active(reg) {
+      return new Promise(function (res) {
+        var w = reg.installing || reg.waiting; if (reg.active || !w) return res();
+        w.addEventListener('statechange', function () { if (w.state === 'activated') res(); });
+      });
+    }
+    function alertsOn() {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return Promise.resolve('unsupported');
+      return Promise.resolve(Notification.requestPermission()).then(function (p) {   // asked straight from the tap
+        if (p !== 'granted') return p === 'denied' ? 'blocked' : 'off';
+        return Promise.all([navigator.serviceWorker.register('sw.js'), call('pushKey')]).then(function (x) {
+          var reg = x[0], key = fromB64u(x[1].key);
+          return active(reg).then(function () { return reg.pushManager.getSubscription(); })
+            .then(function (old) { return old || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); });
+        }).then(function (sub) {
+          return call('pushSub', { json: JSON.stringify({ endpoint: sub.endpoint }) });
+        }).then(function () { LS.set(ALERT_DAY, new Date().toISOString().slice(0, 10)); return 'on'; });
+      });
+    }
 
     function saveData(data) {
       if (!cacheObj) return;
