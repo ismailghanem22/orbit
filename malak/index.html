@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en" class="splash">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Our budget</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <!-- open the connection to Google while Face ID is showing, so the first request doesn't wait for it -->
+  <link rel="preconnect" href="https://script.google.com" crossorigin>
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+  <meta name="apple-mobile-web-app-title" content="Our budget">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0d0c17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f3fb" media="(prefers-color-scheme: light)">
+  <meta name="robots" content="noindex, nofollow">
+  <!-- Safety rule: this page may only talk to Google's script service (and load its font).
+       Even if something sneaky got into the page, it couldn't send your numbers anywhere else. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <style>
+    html { background:#f3f3fb; }
+    @media (prefers-color-scheme: dark) { html { background:#0d0c17; } }
+    body { margin:0; }
+    /* while the splash shows, the page behind it is the same purple, so no dark strip can show at the bottom */
+    html.splash, html.splash body { background:#7d74f6; }
+    #orb {
+      position:fixed; top:0; left:0; right:0; bottom:calc(-1 * env(safe-area-inset-bottom, 0px)); min-height:100lvh; z-index:9999;
+      background:linear-gradient(135deg,#6b7cff,#9b6cf0); color:#fff;
+      font:500 16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+      text-align:center; padding:24px; box-sizing:border-box; transition:opacity .25s;
+    }
+    #orb.gone { opacity:0; pointer-events:none; }
+    #orb .orbit { position:relative; width:150px; height:150px; display:grid; place-items:center; margin-bottom:-8px; }
+    #orb .orbit img { width:88px; height:88px; border-radius:22px; box-shadow:0 10px 30px rgba(0,0,0,.2); position:relative; z-index:1; }
+    #orb .orbit .ring { position:absolute; inset:6px; border-radius:50%; border:1.5px solid rgba(255,255,255,.28); opacity:0; transition:opacity .3s; }
+    #orb .orbit .sat { position:absolute; inset:6px; border-radius:50%; opacity:0; transition:opacity .3s; }
+    #orb .orbit .sat::before { content:""; position:absolute; top:-6px; left:50%; width:11px; height:11px; margin-left:-5.5px; border-radius:50%;
+      background:#fff; box-shadow:0 0 12px 4px rgba(255,255,255,.65); }
+    #orb.busy .orbit .ring, #orb.busy .orbit .sat { opacity:1; }
+    #orb.busy .orbit .sat { animation:orb-spin 1.6s linear infinite; }
+    #orb.busy .orbit img { animation:orb-float 2.4s ease-in-out infinite; }
+    #orb #orb-status::after { content:"..."; display:inline-block; overflow:hidden; vertical-align:bottom; width:0; }
+    #orb.busy #orb-status::after { animation:orb-dots 1.2s steps(4, jump-none) infinite; }
+    #orb #orb-status { font-weight:600; letter-spacing:.01em; }
+    @keyframes orb-spin { to { transform:rotate(360deg); } }
+    @keyframes orb-float { 0%,100% { transform:translateY(0) scale(1); } 50% { transform:translateY(-5px) scale(1.03); } }
+    @keyframes orb-dots { from { width:0; } to { width:1.05em; } }
+    @media (prefers-reduced-motion: reduce) { #orb.busy .orbit .sat, #orb.busy .orbit img { animation:none; } }
+    #orb h1 { font-size:22px; margin:0; }
+    #orb p { margin:0; max-width:320px; }
+    #orb ol { text-align:left; margin:0; padding-left:22px; max-width:320px; }
+    #orb li { margin:5px 0; }
+    #orb .btn {
+      appearance:none; border:0; cursor:pointer; font-weight:600; font-size:16px; line-height:1; font-family:inherit;
+      color:#5b4fd6; background:#fff; padding:14px 24px; border-radius:999px; min-width:220px;
+    }
+    #orb .link { appearance:none; border:0; background:none; color:#fff; text-decoration:underline; font:inherit; font-size:14px; cursor:pointer; opacity:.9; }
+    #orb input {
+      font:600 18px/1 ui-monospace,Menlo,monospace; letter-spacing:.08em; text-align:center; text-transform:uppercase;
+      padding:12px 14px; border-radius:14px; border:0; width:240px; max-width:100%; box-sizing:border-box;
+    }
+    #orb .err { color:#ffe1dc; font-weight:600; min-height:1.4em; }
+    #orb .hide { display:none !important; }
+    /* "Update available" banner: floats just above the tab bar */
+    #orb-upd {
+      position:fixed; z-index:60; left:50%; transform:translate(-50%, 16px); opacity:0;
+      bottom:calc(49px + 12px + env(safe-area-inset-bottom, 0px));
+      width:min(420px, calc(100% - 32px)); box-sizing:border-box;
+      display:flex; align-items:center; gap:12px; padding:12px 12px 12px 16px; border-radius:18px;
+      background:var(--card, #171624); color:var(--ink, #f0eff8); border:1px solid var(--line, #262537);
+      box-shadow:0 10px 30px rgba(0,0,0,.28);
+      font:500 13px/1.35 "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      transition:opacity .25s, transform .25s;
+    }
+    #orb-upd.in { opacity:1; transform:translate(-50%, 0); }
+    #orb-upd .t { flex:1; min-width:0; display:flex; flex-direction:column; }
+    #orb-upd .t b { font-weight:800; font-size:14px; }
+    #orb-upd .t span { color:var(--ink2, #a1a0be); font-weight:600; }
+    #orb-upd button {
+      appearance:none; border:0; cursor:pointer; flex:none; color:#fff; font-weight:800; font-size:13px; line-height:1; font-family:inherit;
+      padding:11px 16px; border-radius:12px; background:linear-gradient(135deg, var(--primary, #7f8dff), var(--primary2, #a98bff));
+    }
+    @media (min-width:600px) { #orb-upd { bottom:calc(50px + 14px + env(safe-area-inset-bottom, 0px)); } }
+    @media (min-width:720px) and (hover:hover) and (pointer:fine) { #orb-upd { bottom:24px; } }
+  </style>
+</head>
+<body>
+  <div id="orb">
+    <div class="orbit"><span class="ring"></span><span class="sat"></span><img src="apple-touch-icon.png" alt=""></div>
+    <div id="orb-status">Opening Our budget</div>
+
+    <!-- Unlock -->
+    <button class="btn hide" id="orb-unlock" type="button">Unlock with Face ID / Touch ID</button>
+
+    <!-- First-time setup -->
+    <div id="orb-setup" class="hide" style="display:flex;flex-direction:column;align-items:center;gap:14px">
+      <h1>Set up Face ID / Touch ID</h1>
+      <p>Type the setup code Ismail gave you. It works once.</p>
+      <input id="orb-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX">
+      <button class="btn" id="orb-register" type="button">Set up</button>
+      <button class="link" id="orb-have" type="button">Already set up on another device? Unlock</button>
+    </div>
+
+    <!-- Opened in Safari on iPhone/iPad: add to home screen first -->
+    <div id="orb-install" class="hide" style="display:flex;flex-direction:column;align-items:center;gap:14px">
+      <h1>Our budget</h1>
+      <p>Add this to your home screen, then open it from there:</p>
+      <ol>
+        <li>Tap the <b>Share</b> button (square with an up arrow).</li>
+        <li>Tap <b>Add to Home Screen</b>.</li>
+        <li>Keep <b>Open as Web App</b> switched <b>on</b>, then tap <b>Add</b>.</li>
+      </ol>
+    </div>
+
+    <div class="err" id="orb-err"></div>
+  </div>
+
+  <script>
+  (function () {
+    "use strict";
+    // Private Google back end (checks Face ID before sending anything).
+    var API = 'https://script.google.com/macros/s/AKfycbxKHQcCAB79_KxWXYUHFQ5PEaASMP50mHHrogLjl_1tRD8dwDEYXCPndSNaRDssDLLeow/exec';
+
+    /* ---------- helpers ---------- */
+    var $ = function (id) { return document.getElementById(id); };
+    var LS = {
+      get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+      set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+      del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
+    };
+    function b64u(buf) {
+      var b = new Uint8Array(buf), s = '';
+      for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+      return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    function fromB64u(s) {
+      s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+      var bin = atob(s), out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    function randHex(n) {
+      var b = crypto.getRandomValues(new Uint8Array(n)), s = '';
+      for (var i = 0; i < b.length; i++) s += ('0' + b[i].toString(16)).slice(-2);
+      return s;
+    }
+    function show(id, on) { $(id).classList.toggle('hide', !on); }
+    function status(t) { t = String(t || '').replace(/…$/, ''); $('orb-status').textContent = t; show('orb-status', !!t); $('orb').classList.toggle('busy', !!t && !/wrong|fail|error|couldn|not /i.test(t)); }
+    function err(t) { $('orb-err').textContent = t || ''; }
+    function api(body) {
+      return fetch(API, { method: 'POST', body: JSON.stringify(body) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) { var e = new Error(j.error || 'Something went wrong'); e.code = j.error; throw e; }
+          return j;
+        });
+    }
+    function friendly(e) {
+      var c = e && (e.code || e.name);
+      if (c === 'bad-setup-code') return "That setup code didn't work. Check it and try again.";
+      if (c === 'NotAllowedError') return '';
+      if (c === 'TypeError' || /fetch|network|load/i.test(e && e.message || '')) return "Can't reach the internet. Check your connection.";
+      return (e && e.message) || 'Something went wrong.';
+    }
+    function rememberId(id) {
+      var ids = []; try { ids = JSON.parse(LS.get('orbm-ids') || '[]'); } catch (e) {}
+      if (ids.indexOf(id) < 0) ids.push(id);
+      LS.set('orbm-ids', JSON.stringify(ids));
+      LS.set('orbm-ready', '1');
+    }
+    /* ---------- locked storage for the last-seen numbers ----------
+       Saved numbers are encrypted with a key that only exists after
+       Face ID / Touch ID (the passkey's "PRF" secret). Without it, nothing
+       is stored at all — never in plain text. */
+    var PRF_SALT = new TextEncoder().encode('orbit-malak-cache-v1');
+    var cacheKey = null, cacheObj = null;
+    LS.del('orbm-cache'); // remove the old, unencrypted copy from earlier versions
+    function prfKey(cred) {
+      var ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+      var first = ext && ext.prf && ext.prf.results && ext.prf.results.first;
+      if (!first || !crypto.subtle) return Promise.resolve(null);
+      return crypto.subtle.importKey('raw', first, 'HKDF', false, ['deriveKey']).then(function (base) {
+        return crypto.subtle.deriveKey(
+          { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('orbit cache key') },
+          base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      }).catch(function () { return null; });
+    }
+    // Two locked boxes: the design (big, rarely changes) and the numbers (small, change all the time),
+    // so refreshing the numbers never has to lock the design again.
+    var V_DATA = 'orbm-vault', V_UI = 'orbm-vault-ui';
+    function seal(name, obj, plain) {
+      var iv = crypto.getRandomValues(new Uint8Array(12));
+      return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, cacheKey, new TextEncoder().encode(JSON.stringify(obj)))
+        .then(function (ct) { var v = plain || {}; v.iv = b64u(iv); v.ct = b64u(ct); LS.set(name, JSON.stringify(v)); })
+        .catch(function () { LS.del(name); });
+    }
+    function unseal(name) {
+      var raw = LS.get(name);
+      if (!raw || !cacheKey) return Promise.resolve(null);
+      try {
+        var v = JSON.parse(raw);
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64u(v.iv) }, cacheKey, fromB64u(v.ct))
+          .then(function (buf) { return JSON.parse(new TextDecoder().decode(buf)); })
+          .catch(function () { LS.del(name); return null; });
+      } catch (e) { LS.del(name); return Promise.resolve(null); }
+    }
+    // Fingerprint of the design kept on this device (the fingerprint itself says nothing private).
+    function haveUi() { try { return JSON.parse(LS.get(V_UI)).h || null; } catch (e) { return null; } }
+    function readCache() {
+      return Promise.all([unseal(V_UI), unseal(V_DATA)]).then(function (x) {
+        var ui = x[0], d = x[1];
+        if (!d) return null;
+        if (d.html) { cacheObj = { html: d.html, data: d.data, ui: null }; return cacheObj; }   // saved by the previous launcher
+        if (!ui) return null;
+        cacheObj = { html: ui.html, data: d.data, ui: ui.ui }; return cacheObj;
+      });
+    }
+    function writeCache(obj) {
+      var sameUi = cacheObj && cacheObj.ui && cacheObj.ui === obj.ui && haveUi() === obj.ui;
+      cacheObj = obj;
+      if (!cacheKey) return Promise.resolve(); // no Face ID key → nothing is saved
+      var jobs = [seal(V_DATA, { data: obj.data })];
+      if (!sameUi) jobs.push(seal(V_UI, { html: obj.html, ui: obj.ui || null }, { h: obj.ui || null }));
+      return Promise.all(jobs);
+    }
+
+    /* ---------- state ---------- */
+    var token = null, mounted = false, openP = null, firstData = null, firstGet = true;
+    var unlocking = false, relockWaiters = [], mountedHtml = null, resumed = false, opening = null, dataCall = null;
+    var epoch = 0;   // goes up each time the app locks itself, so an unlock started before that can't open it
+
+    /* ---------- show the dashboard ---------- */
+    function mount(html, cachedData) {
+      if (mounted) return;
+      mounted = true;
+      mountedHtml = html;
+      firstData = cachedData || null;
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.head.querySelectorAll('style, link[rel="stylesheet"], link[rel="preconnect"]').forEach(function (n) {
+        document.head.appendChild(document.importNode(n, true));
+      });
+      var scripts = Array.prototype.slice.call(doc.body.querySelectorAll('script'));
+      scripts.forEach(function (s) { s.parentNode.removeChild(s); });
+      Array.prototype.slice.call(doc.body.childNodes).forEach(function (n) {
+        document.body.insertBefore(document.importNode(n, true), $('orb'));
+      });
+      scripts.forEach(function (s) {
+        var el = document.createElement('script');
+        el.textContent = s.textContent;
+        document.body.appendChild(el);
+      });
+      uncover();
+    }
+
+    /* ---------- talk to the back end (stands in for google.script.run) ---------- */
+    // While locked, nothing is sent: requests wait for the unlock instead of being refused first.
+    function ready() { return token ? Promise.resolve() : (opening || relock()); }
+    function call(action, extra) {
+      var body = { a: action };
+      for (var k in extra) body[k] = extra[k];
+      var send = function () { body.token = token; return api(body); };
+      return ready().then(send).catch(function (e) {
+        if (e.code !== 'locked') throw e;
+        if (token === body.token) token = null;               // only if nobody has unlocked again meanwhile
+        return ready().then(send);
+      });
+    }
+    // Fresh numbers. Several askers at once share one request, and an unlock already brings fresh numbers with it.
+    function fresh() {
+      if (dataCall) return dataCall;
+      var ask = function () { return call('m.data').then(function (x) { saveData(x.data); return x; }); };
+      var unlocked = function (r) { return r && r.data ? r : ask(); }, used = token;
+      var mine = dataCall = !used ? ready().then(unlocked) : api({ a: 'm.data', token: used }).then(function (x) { saveData(x.data); return x; }, function (e) {
+        if (e.code !== 'locked') throw e;
+        if (token === used) token = null;
+        return ready().then(unlocked);
+      });
+      var done = function () { if (dataCall === mine) dataCall = null; };
+      mine.then(done, done);
+      return mine;
+    }
+    function runner() {
+      var ok = function () {}, fail = function () {};
+      var r = {
+        withSuccessHandler: function (f) { ok = f; return r; },
+        withFailureHandler: function (f) { fail = f; return r; },
+        getData: function () {
+          if (firstGet && openP) {
+            firstGet = false;
+            if (firstData) {               // show last-known numbers instantly…
+              ok(firstData);
+              openP.then(function (x) { ok(x.data); }, function () {}); // …then the fresh ones
+            } else {
+              openP.then(function (x) { ok(x.data); }, fail);
+            }
+            return;
+          }
+          fresh().then(function (x) { ok(x.data); }, fail);
+        },
+        // messages between Ismail and Malak
+        msgs: function () {
+          call('m.msgs').then(function (x) { ok(x.family); }, fail);
+        },
+        msgSend: function (json) {
+          call('m.msgSend', { json: json }).then(function (x) { ok(x.family); }, fail);
+        },
+        msgSeen: function (upTo) {
+          call('m.msgSeen', { upTo: upTo }).then(function (x) { ok(x.family); }, fail);
+        },
+      };
+      return r;
+    }
+    window.google = { script: { get run() { return runner(); } } };
+
+    function saveData(data) {
+      if (!cacheObj) return;
+      writeCache({ html: cacheObj.html, ui: cacheObj.ui, data: data });
+    }
+
+    /* ---------- open: after Face ID, get dashboard + numbers ---------- */
+    function startOpen(p, key) {
+      if (key !== undefined) cacheKey = key;
+      var cacheP = readCache(), my = epoch;
+      openP = p.then(function (r) {
+        if (my === epoch) token = r.token;
+        if (r.html) return r;
+        // The server says this device already has the current design: take it from the locked box.
+        return cacheP.then(function (c) {
+          if (c && c.html && c.ui === r.ui) { r.html = c.html; return r; }
+          return api({ a: 'm.data', token: r.token, withUi: true }).then(function (x) { x.token = r.token; return x; });
+        });
+      }).then(function (r) {
+        return writeCache({ html: r.html, ui: r.ui || null, data: r.data }).then(function () {
+          // The dashboard design was updated since last time: offer to switch now.
+          if (mounted && mountedHtml !== null && mountedHtml !== r.html && !resumed) showUpdate();
+          return r;
+        });
+      });
+      var mine = opening = openP, over = function () { if (opening === mine) opening = null; };
+      openP.then(over, over);
+      return cacheP.then(function (cache) {
+        if (!mounted && cache && cache.html) mount(cache.html, cache.data);
+        else if (mounted && cache && cache.html && my === epoch) uncover();   // same proof as a first opening: Face ID just unlocked the saved numbers
+        else if (!mounted) { status('Loading the budget…'); show('orb-unlock', false); }
+        return openP;
+      }).then(function (r) {
+        if (!mounted) mount(r.html, null);
+        return r;
+      }, function (e) {
+        if (e.code === 'unknown-passkey') {
+          LS.del('orbm-ready'); LS.del('orbm-ids'); LS.del(V_DATA); LS.del(V_UI);
+          if (mounted) { location.reload(); }
+          else showSetup("This passkey isn't recognised. Set up Face ID / Touch ID again.");
+        } else if (!$('orb').classList.contains('gone')) {
+          status(''); err(friendly(e) || "Couldn't open."); show('orb-unlock', true);
+          $('orb-unlock').textContent = 'Try again';
+        }
+        throw e;
+      });
+    }
+    function uncover() { $('orb').classList.add('gone'); document.documentElement.classList.remove('splash'); }
+
+    /* ---------- "Update available" banner ---------- */
+    function showUpdate() {
+      if ($('orb-upd')) return;
+      var b = document.createElement('div');
+      b.id = 'orb-upd'; b.setAttribute('role', 'status');
+      b.innerHTML = '<div class="t"><b>Update available</b><span>A new version is ready.</span></div>' +
+                    '<button type="button" id="orb-upd-go">Update</button>';
+      document.body.appendChild(b);
+      $('orb-upd-go').addEventListener('click', function () {
+        this.disabled = true; this.textContent = 'Updating…';
+        // Carry the current unlock across the reload so no second Face ID is needed.
+        try { if (token) sessionStorage.setItem('orbm-resume', token); } catch (e) {}
+        location.reload();
+      });
+      requestAnimationFrame(function () { b.classList.add('in'); });
+    }
+
+    /* ---------- Face ID sign-in ---------- */
+    function faceId() {
+      var ch = new TextEncoder().encode(Date.now() + '.' + randHex(16));
+      var ids = []; try { ids = JSON.parse(LS.get('orbm-ids') || '[]'); } catch (e) {}
+      return navigator.credentials.get({ publicKey: {
+        challenge: ch, rpId: location.hostname, userVerification: 'required', timeout: 60000,
+        allowCredentials: ids.map(function (id) { return { type: 'public-key', id: fromB64u(id) }; }),
+        extensions: { prf: { eval: { first: PRF_SALT } } }
+      } }).then(function (c) {
+        var id = b64u(c.rawId); rememberId(id);
+        var body = { a: 'm.open', id: id, authData: b64u(c.response.authenticatorData),
+                     clientData: b64u(c.response.clientDataJSON), sig: b64u(c.response.signature) };
+        return prfKey(c).then(function (key) { if (key) body.have = haveUi(); return { body: body, key: key }; });   // have: the design this device can open
+      });
+    }
+    function unlock() {
+      if (unlocking) return; unlocking = true;
+      err(''); show('orb-setup', false); show('orb-unlock', false); status('Unlocking…');
+      var my = epoch, free = function () { if (my === epoch) unlocking = false; };          // one Face ID question at a time, until the server has answered
+      faceId().then(function (f) {
+        return startOpen(api(f.body), f.key).then(function (r) {
+          if (my !== epoch) return;
+          free(); uncover();
+          var w = relockWaiters; relockWaiters = []; w.forEach(function (f) { f(r); });
+        }, function (e) {
+          if (my !== epoch) return;
+          free();
+          if ($('orb').classList.contains('gone')) { var w = relockWaiters; relockWaiters = []; w.forEach(function (f) { f(null, e); }); }
+          throw e;
+        });
+      }, function (e) {
+        free();
+        status(''); err(friendly(e));
+        $('orb-unlock').textContent = 'Unlock with Face ID / Touch ID'; show('orb-unlock', true);
+      }).catch(function () {});
+    }
+    // Lock again (e.g. after being away) – resolves once Face ID succeeds.
+    function relock() {
+      return new Promise(function (resolve, reject) {
+        relockWaiters.push(function (r, e) { if (e) reject(e); else resolve(r); });
+        if (unlocking) return;
+        $('orb').classList.remove('gone'); document.documentElement.classList.add('splash');
+        status(''); err('');
+        $('orb-unlock').textContent = 'Unlock with Face ID / Touch ID'; show('orb-unlock', true);
+        unlock();
+      });
+    }
+
+    /* ---------- first-time setup ---------- */
+    function showSetup(msg) {
+      status(''); show('orb-unlock', false); show('orb-setup', true); err(msg || '');
+    }
+    function extractPub(resp) {
+      if (resp.getPublicKey && resp.getPublicKeyAlgorithm && resp.getPublicKeyAlgorithm() === -7) {
+        var spki = new Uint8Array(resp.getPublicKey());
+        return spki.slice(spki.length - 65);
+      }
+      // Fallback: read the key out of the attestation (CBOR).
+      var att = cbor(new Uint8Array(resp.attestationObject));
+      var ad = att.authData, idLen = (ad[53] << 8) | ad[54];
+      var cose = cbor(ad.slice(55 + idLen));
+      var out = new Uint8Array(65); out[0] = 4; out.set(cose[-2], 1); out.set(cose[-3], 33);
+      return out;
+    }
+    function cbor(b) { // tiny CBOR reader: enough for passkey keys
+      var i = 0;
+      function len(ai) {
+        if (ai < 24) return ai;
+        if (ai === 24) return b[i++];
+        if (ai === 25) { var v = (b[i] << 8) | b[i + 1]; i += 2; return v; }
+        if (ai === 26) { var w = ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]; i += 4; return w; }
+        throw new Error('cbor');
+      }
+      function item() {
+        var ib = b[i++], mt = ib >> 5, n = len(ib & 31), k, o;
+        if (mt === 0) return n;
+        if (mt === 1) return -1 - n;
+        if (mt === 2) { o = b.slice(i, i + n); i += n; return o; }
+        if (mt === 3) { o = new TextDecoder().decode(b.slice(i, i + n)); i += n; return o; }
+        if (mt === 4) { o = []; for (k = 0; k < n; k++) o.push(item()); return o; }
+        if (mt === 5) { o = {}; for (k = 0; k < n; k++) { var key = item(); o[key] = item(); } return o; }
+        throw new Error('cbor');
+      }
+      return item();
+    }
+    function register() {
+      var code = $('orb-code').value.trim();
+      if (!code) { err('Type the setup code first.'); return; }
+      err(''); $('orb-register').disabled = true; $('orb-register').textContent = 'Checking…';
+      var done = function () { $('orb-register').disabled = false; $('orb-register').textContent = 'Set up'; };
+      api({ a: 'm.checkCode', code: code }).then(function () {
+        return navigator.credentials.create({ publicKey: {
+          rp: { name: 'Our budget', id: location.hostname },
+          user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Malak', displayName: 'Malak' },
+          challenge: crypto.getRandomValues(new Uint8Array(32)),
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+          attestation: 'none', timeout: 60000,
+          extensions: { prf: { eval: { first: PRF_SALT } } }
+        } });
+      }).then(function (c) {
+        var id = b64u(c.rawId);
+        var p = api({ a: 'm.register', code: code, id: id, pub: b64u(extractPub(c.response)) });
+        show('orb-setup', false);
+        return prfKey(c).then(function (key) { return startOpen(p, key); }).then(function () { rememberId(id); });
+      }).then(done, function (e) { done(); show('orb-setup', true); err(friendly(e) || 'Setup was cancelled.'); });
+    }
+
+    /* ---------- lock again after 5 minutes away ---------- */
+    var hiddenAt = 0;
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (mounted && $('orb').classList.contains('gone') && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) {
+        epoch++; token = null; opening = null; dataCall = null; unlocking = false;
+        relock().catch(function () {});
+        // the dashboard asks for fresh numbers itself when it comes back; ask for it only if it didn't
+        setTimeout(function () { if (!dataCall && typeof window.load === 'function') window.load(true); }, 0);
+      }
+    }, true);
+
+    /* ---------- start ---------- */
+    $('orb-unlock').addEventListener('click', unlock);
+    $('orb-register').addEventListener('click', register);
+    $('orb-code').addEventListener('keydown', function (e) { if (e.key === 'Enter') register(); });
+    $('orb-have').addEventListener('click', unlock);
+
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+      status(''); err("This browser can't use Face ID / Touch ID. Try Safari.");
+    } else if (ios && !standalone) {
+      status(''); show('orb-install', true);
+    } else if (LS.get('orbm-ready')) {
+      // Just reloaded to show an updated design? Carry on with the same unlock (valid ≤ 1 hour).
+      var resume = null;
+      try { resume = sessionStorage.getItem('orbm-resume'); sessionStorage.removeItem('orbm-resume'); } catch (e) {}
+      if (resume) {
+        resumed = true; status('Updating…');
+        startOpen(api({ a: 'm.data', token: resume, withUi: true }).then(function (r) {
+          return { token: resume, html: r.html, ui: r.ui, data: r.data };
+        })).catch(function () { resumed = false; unlock(); });
+      } else {
+        unlock();
+      }
+    } else {
+      showSetup();
+    }
+  })();
+  </script>
+</body>
+</html>
