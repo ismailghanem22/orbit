@@ -323,6 +323,11 @@
         alertsOn: function () { alertsOn().then(ok, fail); },
         msgAnswer: function (json) {
           call('msgAnswer', { json: json }).then(function (x) { ok(x.family); }, fail);
+        },
+        // newer features ('x.' requests): the server checks the session and knows each one, so no launcher change is needed
+        act: function (a, json) {
+          if (!/^x\.[a-z]+$/.test(String(a))) { fail(new Error('unknown request')); return; }
+          call(a, { json: json }).then(ok, fail);
         }
       };
       return r;
